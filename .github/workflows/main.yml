@@ -18,6 +18,17 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Stage ncnn Android Vulkan prebuilt
+        run: |
+          mkdir -p work/android/ncnn/lib work/android/ncnn/include
+          TAG=$(curl -s https://api.github.com/repos/Tencent/ncnn/releases/latest | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "Downloading ncnn release: $TAG"
+          curl -L -o ncnn-android-vulkan.zip "https://github.com/Tencent/ncnn/releases/download/${TAG}/ncnn-${TAG}-android-vulkan.zip"
+          unzip -q ncnn-android-vulkan.zip -d ncnn-extracted
+          SRC_DIR=$(find ncnn-extracted -maxdepth 1 -type d -name "ncnn-*" | head -n 1)
+          cp -r "${SRC_DIR}/arm64-v8a/lib/"*.a work/android/ncnn/lib/
+          cp -r "${SRC_DIR}/arm64-v8a/include/ncnn/"*.h work/android/ncnn/include/
+
       - name: Grant execute permission for gradlew
         run: chmod +x work/android/gradlew
 
