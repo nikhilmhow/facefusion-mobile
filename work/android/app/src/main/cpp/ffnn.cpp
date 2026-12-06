@@ -139,6 +139,10 @@ bool execute(Handle h, const std::vector<std::string>& names,
   return false;
 }
 
+std::vector<std::vector<int>> inputShapes(Handle h) {
+  return {};
+}
+
 std::vector<std::vector<int>> outputShapes(Handle h) {
   if (!h) return {};
   HandleRec* r = static_cast<HandleRec*>(h);
