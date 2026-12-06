@@ -139,6 +139,14 @@ bool execute(Handle h, const std::vector<std::string>& names,
   return false;
 }
 
+std::vector<std::string> inputNames(Handle h) {
+  return {};
+}
+
+std::vector<std::string> outputNames(Handle h) {
+  return {};
+}
+
 std::vector<std::vector<int>> inputShapes(Handle h) {
   return {};
 }
