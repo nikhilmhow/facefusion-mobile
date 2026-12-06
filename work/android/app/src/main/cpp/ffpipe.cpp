@@ -59,6 +59,7 @@ struct Nets {
   ffnn::Handle nsfw = nullptr;
   // Optional, like fan685: absent simply means the enhancer cannot be offered.
   ffnn::Handle enh = nullptr;
+  ffnn::Handle occ = nullptr;   // optional face occluder (xseg_1) for hands/food/objects
   // The face editor (LivePortrait): optional as a SET -- all three, or the editor is off.
   ffnn::Handle lpFeat = nullptr, lpMotion = nullptr, lpGen = nullptr;
 };
@@ -328,7 +329,7 @@ Pipeline::Pipeline() = default;
 Pipeline::~Pipeline() {
   if (p_) {
     for (auto h : {p_->n.det, p_->n.fan, p_->n.fan685, p_->n.arc, p_->n.swap, p_->n.lip, p_->n.nsfw,
-                   p_->n.enh})
+                   p_->n.enh, p_->n.occ})
       if (h) ffnn::release(h);
   }
 }
@@ -390,7 +391,7 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
 
   auto dropNets = [&]() {
     for (ffnn::Handle* h : {&p_->n.det, &p_->n.fan, &p_->n.fan685, &p_->n.arc, &p_->n.lip,
-                            &p_->n.swap, &p_->n.nsfw, &p_->n.enh, &p_->n.lpFeat,
+                            &p_->n.swap, &p_->n.nsfw, &p_->n.enh, &p_->n.occ, &p_->n.lpFeat,
                             &p_->n.lpMotion, &p_->n.lpGen}) {
       if (*h) ffnn::release(*h);
       *h = nullptr;
@@ -423,6 +424,7 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
     // The face enhancer. Optional in the strongest sense: a separate download, most
     // installs will not have it, and a missing file must never be an init failure.
     p_->n.enh = open("gpen", ffnn::Placement::Cpu);
+    p_->n.occ = ffnn::open("occluder");
 
     // The lip syncer. Same rule as the enhancer: a separate download, absent on every
     // install that has not asked for it, and never an init failure when missing.
@@ -1950,6 +1952,64 @@ void Pipeline::setSwapEnabled(bool enabled) {
   p_->cfg.swapEnabled = enabled;
 }
 
+
+namespace {
+// Combine box mask with optional XSeg occluder mask (256x256 RGB [0,1] -> 1x256x256 mask [0,1]).
+ffcv::MatF applyOccluderMask(ffnn::Handle occ, const ffcv::Image& cropCS, int CS,
+                             const ffcv::MatF& boxMask) {
+  if (!occ) return boxMask;
+  const int OS = 256;
+  ffcv::Image small = (CS == OS) ? cropCS : ffcv::resizeLinear(cropCS, OS, OS);
+  std::vector<float> oin((size_t)3 * OS * OS);
+  for (int y = 0; y < OS; ++y) {
+    const uint8_t* row = small.row(y);
+    for (int x = 0; x < OS; ++x)
+      for (int c = 0; c < 3; ++c)
+        oin[(size_t)(2 - c) * OS * OS + (size_t)y * OS + x] = row[x * 3 + c] / 255.0f;
+  }
+  std::vector<std::vector<float>> oout;
+  if (!ffnn::execute(occ, {"input"}, {oin.data()}, oout) ||
+      oout.empty() || oout[0].size() < (size_t)OS * OS) {
+    return boxMask;
+  }
+  // Blur occluder mask slightly (sigma 2.0) and clamp [0, 1]
+  ffcv::MatF occRaw(OS, OS, 1);
+  const float* p = oout[0].data();
+  for (int i = 0; i < OS * OS; ++i) {
+    float v = p[i];
+    occRaw.data[i] = v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
+  }
+  ffcv::MatF occBlur = ffcv::gaussianBlur(occRaw, 2.0);
+  ffcv::MatF combined(CS, CS, 1);
+  if (CS == OS) {
+    for (int i = 0; i < CS * CS; ++i)
+      combined.data[i] = boxMask.data[i] * std::min(1.f, std::max(0.f, occBlur.data[i]));
+  } else {
+    // Bilinear upsample occBlur to CS x CS
+    for (int y = 0; y < CS; ++y) {
+      float sy = (y + 0.5f) * OS / CS - 0.5f;
+      int y0 = std::max(0, std::min(OS - 1, (int)std::floor(sy)));
+      int y1 = std::max(0, std::min(OS - 1, y0 + 1));
+      float fy = sy - std::floor(sy);
+      for (int x = 0; x < CS; ++x) {
+        float sx = (x + 0.5f) * OS / CS - 0.5f;
+        int x0 = std::max(0, std::min(OS - 1, (int)std::floor(sx)));
+        int x1 = std::max(0, std::min(OS - 1, x0 + 1));
+        float fx = sx - std::floor(sx);
+        float m00 = occBlur.data[y0 * OS + x0];
+        float m10 = occBlur.data[y0 * OS + x1];
+        float m01 = occBlur.data[y1 * OS + x0];
+        float m11 = occBlur.data[y1 * OS + x1];
+        float mv = (1 - fx) * (1 - fy) * m00 + fx * (1 - fy) * m10 +
+                   (1 - fx) * fy * m01 + fx * fy * m11;
+        combined.data[y * CS + x] = boxMask.data[y * CS + x] * std::min(1.f, std::max(0.f, mv));
+      }
+    }
+  }
+  return combined;
+}
+}  // namespace
+
 bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
   if (!p_->cfg.swapEnabled) return true;
   if (!p_->haveSource) { err_ = "setSource not called"; return false; }
@@ -2087,7 +2147,8 @@ bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
     // regeneration overwrote nearly everything it had just sharpened.
 
     t0 = nowMs();
-    ffcv::pasteBack(frame, outCrop, mask, am);
+    ffcv::MatF finalMask = applyOccluderMask(p_->n.occ, crop, CS, mask);
+    ffcv::pasteBack(frame, outCrop, finalMask, am);
     msGeom += nowMs() - t0;
     msGeomPaste += nowMs() - t0;
   }
@@ -2196,7 +2257,8 @@ bool Pipeline::enhance(ffcv::Image& frame, const std::vector<Face>& faces) {
     msGeom += nowMs() - t0;
 
     t0 = nowMs();
-    ffcv::pasteBack(frame, outF, mask, am);
+    ffcv::MatF finalEnhMask = applyOccluderMask(p_->n.occ, crop, CS, mask);
+    ffcv::pasteBack(frame, outF, finalEnhMask, am);
     msGeom += nowMs() - t0;
   }
   return true;

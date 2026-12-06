@@ -66,6 +66,7 @@ const std::map<std::string, Spec>& specs() {
       {"hyperswap_1c", {"hyperswap_1c_256_fp32",
                      {{"source", 512, 1, 0}, {"target", 256, 256, 3}}, "out0"}},
       {"gpen",      {"gpen_ncnn",             {{"input", 256, 256, 3}}, "out0"}},
+      {"occluder",  {"xseg_1",                {{"input", 256, 256, 3}}, "out0"}},
       // One graph serves both gate names. ncnn has no quantised build -- "nsfwq2" exists
       // because a QNN tier below v79 cannot finalize the fp32 gate, which is a QNN fact.
       {"nsfw",      {"nsfw_2_sim",            {{"input", 384, 384, 3}}, "out0"}},
