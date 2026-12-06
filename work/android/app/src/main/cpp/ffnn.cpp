@@ -78,12 +78,12 @@ bool init(Backend b, const InitSpec& spec) {
     return init(Backend::Ncnn, spec);
   }
   g_active = b;
-  switch (b) {
+ switch (b) {
     case Backend::Qnn:
-      g_ready = qnnInit(spec);
+      g_ready = false;
       return g_ready;
     case Backend::Auto:
-      return false;   // handled above; here only to keep the switch exhaustive
+      return false; // handled above; here only to keep the switch exhaustive
     case Backend::Ncnn:
 #ifdef FFNN_HAVE_NCNN
       g_ready = ncnnInit(spec);
@@ -107,7 +107,7 @@ Handle open(const std::string& logicalName, Placement p) {
   if (!g_ready) return nullptr;
   Handle inner = nullptr;
   switch (g_active) {
-    case Backend::Qnn: inner = qnnOpen(logicalName); break;
+    case Backend::Qnn: inner = nullptr; break;
 #ifdef FFNN_HAVE_NCNN
     case Backend::Ncnn: inner = ncnnOpen(logicalName, p); break;
 #else
@@ -124,9 +124,6 @@ void release(Handle h) {
   HandleRec* r = static_cast<HandleRec*>(h);
 #ifdef FFNN_HAVE_NCNN
   if (r->backend == Backend::Ncnn) ncnnRelease(r->inner);
-  else ffqnn::release(r->inner);
-#else
-  ffqnn::release(r->inner);
 #endif
   delete r;
 }
@@ -139,7 +136,7 @@ bool execute(Handle h, const std::vector<std::string>& names,
 #ifdef FFNN_HAVE_NCNN
   if (r->backend == Backend::Ncnn) return ncnnExecute(r->inner, names, data, outs);
 #endif
-  return ffqnn::execute(r->inner, names, data, outs);
+  return false;
 }
 
 std::vector<std::vector<int>> outputShapes(Handle h) {
@@ -148,117 +145,7 @@ std::vector<std::vector<int>> outputShapes(Handle h) {
 #ifdef FFNN_HAVE_NCNN
   if (r->backend == Backend::Ncnn) return ncnnOutputShapes(r->inner);
 #endif
-  return ffqnn::outputShapes(r->inner);
-}
-
-std::vector<std::string> outputNames(Handle h) {
-  if (!h) return {};
-  HandleRec* r = static_cast<HandleRec*>(h);
-#ifdef FFNN_HAVE_NCNN
-  if (r->backend == Backend::Ncnn) return {};
-#endif
-  return ffqnn::outputNames(r->inner);
-}
-
-std::vector<std::string> inputNames(Handle h) {
-  if (!h) return {};
-  HandleRec* r = static_cast<HandleRec*>(h);
-#ifdef FFNN_HAVE_NCNN
-  if (r->backend == Backend::Ncnn) return ncnnInputNames(r->inner);
-#endif
-  return ffqnn::inputNames(r->inner);
-}
-
-std::vector<std::vector<int>> inputShapes(Handle h) {
-  if (!h) return {};
-  HandleRec* r = static_cast<HandleRec*>(h);
-#ifdef FFNN_HAVE_NCNN
-  if (r->backend == Backend::Ncnn) return ncnnInputShapes(r->inner);
-#endif
-  return ffqnn::inputShapes(r->inner);
-}
-
-const char* lastError() {
-  switch (g_active) {
-    case Backend::Qnn: return qnnLastError();
-#ifdef FFNN_HAVE_NCNN
-    case Backend::Ncnn: return ncnnLastError();
-#else
-    case Backend::Ncnn: return "ncnn backend not built";
-#endif
-    case Backend::Auto: return "no backend started";
-  }
-  return "unknown backend";
-}
-
-// Settable BEFORE init, which is the order the app uses: the pin is read from preferences
-// at launch and the runtime is chosen afterwards. The ncnn side holds it in a file-scope
-// global that `ncnnInit` does not reset, so it survives the backend coming up.
-void setGpuPolicy(GpuPolicy p) {
-#ifdef FFNN_HAVE_NCNN
-  ncnnSetGpuPolicy(p);
-#else
-  (void)p;
-#endif
-}
-
-void setLowMemory(bool on) {
-#ifdef FFNN_HAVE_NCNN
-  ncnnSetLowMemory(on);
-#else
-  (void)on;
-#endif
-}
-
-DeviceInfo deviceInfo(Backend b) {
-  switch (b) {
-    case Backend::Qnn: return qnnDeviceInfo();
-#ifdef FFNN_HAVE_NCNN
-    case Backend::Ncnn: return ncnnDeviceInfo();
-#else
-    case Backend::Ncnn: {
-      DeviceInfo d;
-      d.backend = Backend::Ncnn;
-      d.name = "ncnn backend not built";
-      return d;
-    }
-#endif
-    case Backend::Auto: return DeviceInfo();
-  }
-  return DeviceInfo();
-}
-
-std::vector<std::string> variantChain(Backend b) {
-  switch (b) {
-    case Backend::Qnn: return qnnChain();
-    case Backend::Auto: return {};
-    // One set of ncnn files runs on every part, so the chain is a single entry. It is NOT
-    // an architecture and callers must not read it as one.
-    case Backend::Ncnn: return {"ncnn"};
-  }
   return {};
 }
 
-bool variantPresent(const std::string& v) {
-  switch (g_active) {
-    case Backend::Qnn: return qnnVariantPresent(v);
-#ifdef FFNN_HAVE_NCNN
-    case Backend::Ncnn: return ncnnVariantPresent(v);
-#else
-    case Backend::Ncnn: return false;
-#endif
-    case Backend::Auto: return false;
-  }
-  return false;
-}
-
-void useVariant(const std::string& v) {
-  if (g_active == Backend::Qnn) qnnUseTier(v);
-}
-
-const std::string& variant() {
-  static const std::string none;
-  return g_active == Backend::Qnn ? qnnTier() : none;
-}
-
-}  // namespace ffnn
+} // namespace ffnn
