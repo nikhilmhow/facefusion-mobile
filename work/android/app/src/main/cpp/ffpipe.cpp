@@ -59,7 +59,7 @@ struct Nets {
   ffnn::Handle nsfw = nullptr;
   // Optional, like fan685: absent simply means the enhancer cannot be offered.
   ffnn::Handle enh = nullptr;
-  ffnn::Handle occ = nullptr;   // optional face occluder (xseg_1) for hands/food/objects
+  ffnn::Handle occ = nullptr;
   // The face editor (LivePortrait): optional as a SET -- all three, or the editor is off.
   ffnn::Handle lpFeat = nullptr, lpMotion = nullptr, lpGen = nullptr;
 };
@@ -1954,7 +1954,6 @@ void Pipeline::setSwapEnabled(bool enabled) {
 
 
 namespace {
-// Combine box mask with optional XSeg occluder mask (256x256 RGB [0,1] -> 1x256x256 mask [0,1]).
 ffcv::MatF applyOccluderMask(ffnn::Handle occ, const ffcv::Image& cropCS, int CS,
                              const ffcv::MatF& boxMask) {
   if (!occ) return boxMask;
@@ -1972,7 +1971,6 @@ ffcv::MatF applyOccluderMask(ffnn::Handle occ, const ffcv::Image& cropCS, int CS
       oout.empty() || oout[0].size() < (size_t)OS * OS) {
     return boxMask;
   }
-  // Blur occluder mask slightly (sigma 2.0) and clamp [0, 1]
   ffcv::MatF occRaw(OS, OS, 1);
   const float* p = oout[0].data();
   for (int i = 0; i < OS * OS; ++i) {
@@ -1985,7 +1983,6 @@ ffcv::MatF applyOccluderMask(ffnn::Handle occ, const ffcv::Image& cropCS, int CS
     for (int i = 0; i < CS * CS; ++i)
       combined.data[i] = boxMask.data[i] * std::min(1.f, std::max(0.f, occBlur.data[i]));
   } else {
-    // Bilinear upsample occBlur to CS x CS
     for (int y = 0; y < CS; ++y) {
       float sy = (y + 0.5f) * OS / CS - 0.5f;
       int y0 = std::max(0, std::min(OS - 1, (int)std::floor(sy)));
