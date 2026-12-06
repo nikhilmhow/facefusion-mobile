@@ -20,7 +20,13 @@ if(FF_NCNN)
     target_sources(ffnative PRIVATE ffnn_ncnn.cpp)
     target_compile_definitions(ffnative PRIVATE FFNN_HAVE_NCNN)
     target_include_directories(ffnative PRIVATE "${NCNN_DIR}/include")
-    target_link_libraries(ffnative "${NCNN_DIR}/lib/libncnn.a")
+
+    file(GLOB NCNN_EXTRA_LIBS "${NCNN_DIR}/lib/*.a")
+    list(REMOVE_ITEM NCNN_EXTRA_LIBS "${NCNN_DIR}/lib/libncnn.a")
+
+    target_link_libraries(ffnative
+        "${NCNN_DIR}/lib/libncnn.a"
+        ${NCNN_EXTRA_LIBS}
+        android)
     target_link_options(ffnative PRIVATE -fopenmp -static-openmp)
-    target_link_libraries(ffnative android)
 endif()
