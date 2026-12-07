@@ -1401,7 +1401,7 @@ ffcv::MatF applyOccluderMask(ffnn::Handle occ, const ffcv::Image& cropCS, int CS
     const uint8_t* row = small.row(y);
     for (int x = 0; x < OS; ++x)
       for (int c = 0; c < 3; ++c)
-        oin[(size_t)(2 - c) * OS * OS + (size_t)y * OS + x] = row[x * 3 + c] / 255.0f;
+        oin[(size_t)c * OS * OS + (size_t)y * OS + x] = row[x * 3 + c] / 255.0f;
   }
   std::vector<std::vector<float>> oout;
   if (!ffnn::execute(occ, {"input"}, {oin.data()}, oout) ||
@@ -1413,10 +1413,17 @@ ffcv::MatF applyOccluderMask(ffnn::Handle occ, const ffcv::Image& cropCS, int CS
   for (int i = 0; i < OS * OS; ++i) {
     float v = p[i];
     if (!std::isfinite(v)) return boxMask;
-    v = (v - 0.50f) / 0.20f;
+    v = (v - 0.62f) / 0.12f;
     occRaw.data[i] = v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
   }
-  ffcv::MatF occBlur = ffcv::gaussianBlur(occRaw, 1.0);
+  for (int y = (int)(OS * 0.54f); y < OS; ++y) {
+    for (int x = (int)(OS * 0.25f); x < (int)(OS * 0.75f); ++x) {
+      if (p[y * OS + x] < 0.72f) {
+        occRaw.data[y * OS + x] = 0.0f;
+      }
+    }
+  }
+  ffcv::MatF occBlur = ffcv::gaussianBlur(occRaw, 0.6);
   ffcv::MatF combined(CS, CS, 1);
   if (CS == OS) {
     for (int i = 0; i < CS * CS; ++i)
