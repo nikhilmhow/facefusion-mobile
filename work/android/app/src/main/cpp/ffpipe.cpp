@@ -1413,17 +1413,28 @@ ffcv::MatF applyOccluderMask(ffnn::Handle occ, const ffcv::Image& cropCS, int CS
   for (int i = 0; i < OS * OS; ++i) {
     float v = p[i];
     if (!std::isfinite(v)) return boxMask;
-    v = (v - 0.62f) / 0.12f;
+    v = (v - 0.72f) / 0.10f;
     occRaw.data[i] = v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
   }
-  for (int y = (int)(OS * 0.54f); y < OS; ++y) {
-    for (int x = (int)(OS * 0.25f); x < (int)(OS * 0.75f); ++x) {
-      if (p[y * OS + x] < 0.72f) {
-        occRaw.data[y * OS + x] = 0.0f;
+  ffcv::MatF occEroded = occRaw;
+  for (int y = (int)(OS * 0.42f); y < OS; ++y) {
+    for (int x = (int)(OS * 0.22f); x < (int)(OS * 0.78f); ++x) {
+      bool nearOcc = false;
+      for (int dy = -2; dy <= 4 && !nearOcc; ++dy) {
+        int ny = y + dy;
+        if (ny < 0 || ny >= OS) continue;
+        for (int dx = -2; dx <= 2; ++dx) {
+          int nx = x + dx;
+          if (nx >= 0 && nx < OS && p[ny * OS + nx] < 0.76f) {
+            nearOcc = true;
+            break;
+          }
+        }
       }
+      if (nearOcc) occEroded.data[y * OS + x] = 0.0f;
     }
   }
-  ffcv::MatF occBlur = ffcv::gaussianBlur(occRaw, 0.6);
+  ffcv::MatF occBlur = ffcv::gaussianBlur(occEroded, 0.5);
   ffcv::MatF combined(CS, CS, 1);
   if (CS == OS) {
     for (int i = 0; i < CS * CS; ++i)
