@@ -126,10 +126,12 @@ bool openNet(ncnn::Net& net, const Spec& sp, bool gpu, std::string& err) {
 #endif
   net.opt.lightmode = true;
   net.opt.num_threads = 4;
-  net.opt.use_packing_layout = true;
-  net.opt.use_fp16_packed = true;
-  net.opt.use_fp16_storage = true;
-  net.opt.use_fp16_arithmetic = true;
+  const bool forceFp32 = (std::strcmp(sp.stem, "xseg_1") == 0 ||
+                          std::strcmp(sp.stem, "gpen_ncnn") == 0);
+  net.opt.use_packing_layout = !forceFp32;
+  net.opt.use_fp16_packed = !forceFp32;
+  net.opt.use_fp16_storage = !forceFp32;
+  net.opt.use_fp16_arithmetic = !forceFp32;
   if (g_lowMem) net.opt.use_winograd_convolution = false;
 
   const std::string base = g_spec.modelDir + "/" + sp.stem + ".ncnn.";
