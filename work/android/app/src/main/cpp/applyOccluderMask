@@ -424,7 +424,14 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
     // The face enhancer. Optional in the strongest sense: a separate download, most
     // installs will not have it, and a missing file must never be an init failure.
     p_->n.enh = open("gpen", ffnn::Placement::Cpu);
-    p_->n.occ = ffnn::open("occluder");
+    p_->n.occ = ffnn::open("occluder", ffnn::Placement::Cpu);
+    if (p_->n.occ) {
+      std::string occWhy;
+      if (!probeExecutes(p_->n.occ, &occWhy)) {
+        ffnn::release(p_->n.occ);
+        p_->n.occ = nullptr;
+      }
+    }
 
     // The lip syncer. Same rule as the enhancer: a separate download, absent on every
     // install that has not asked for it, and never an init failure when missing.
@@ -1973,11 +1980,23 @@ ffcv::MatF applyOccluderMask(ffnn::Handle occ, const ffcv::Image& cropCS, int CS
   }
   ffcv::MatF occRaw(OS, OS, 1);
   const float* p = oout[0].data();
+  float minV = 1e9f, maxV = -1e9f;
+  for (int i = 0; i < OS * OS; ++i) {
+    if (p[i] < minV) minV = p[i];
+    if (p[i] > maxV) maxV = p[i];
+  }
+  const bool isLogits = (minV < -0.05f || maxV > 1.05f);
   for (int i = 0; i < OS * OS; ++i) {
     float v = p[i];
+    if (isLogits) {
+      v = v < -20.f ? 0.f : (v > 20.f ? 1.f : 1.0f / (1.0f + std::exp(-v)));
+    } else {
+      v = v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
+    }
+    v = (v - 0.42f) / 0.25f;
     occRaw.data[i] = v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
   }
-  ffcv::MatF occBlur = ffcv::gaussianBlur(occRaw, 2.0);
+  ffcv::MatF occBlur = ffcv::gaussianBlur(occRaw, 1.2);
   ffcv::MatF combined(CS, CS, 1);
   if (CS == OS) {
     for (int i = 0; i < CS * CS; ++i)
