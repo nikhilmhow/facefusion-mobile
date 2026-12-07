@@ -1410,23 +1410,13 @@ ffcv::MatF applyOccluderMask(ffnn::Handle occ, const ffcv::Image& cropCS, int CS
   }
   ffcv::MatF occRaw(OS, OS, 1);
   const float* p = oout[0].data();
-  float minV = 1e9f, maxV = -1e9f;
-  for (int i = 0; i < OS * OS; ++i) {
-    if (p[i] < minV) minV = p[i];
-    if (p[i] > maxV) maxV = p[i];
-  }
-  const bool isLogits = (minV < -0.05f || maxV > 1.05f);
   for (int i = 0; i < OS * OS; ++i) {
     float v = p[i];
-    if (isLogits) {
-      v = v < -20.f ? 0.f : (v > 20.f ? 1.f : 1.0f / (1.0f + std::exp(-v)));
-    } else {
-      v = v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
-    }
-    v = (v - 0.42f) / 0.25f;
+    if (!std::isfinite(v)) return boxMask;
+    v = (v - 0.50f) / 0.20f;
     occRaw.data[i] = v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
   }
-  ffcv::MatF occBlur = ffcv::gaussianBlur(occRaw, 1.2);
+  ffcv::MatF occBlur = ffcv::gaussianBlur(occRaw, 1.0);
   ffcv::MatF combined(CS, CS, 1);
   if (CS == OS) {
     for (int i = 0; i < CS * CS; ++i)
